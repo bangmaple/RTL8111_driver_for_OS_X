@@ -95,6 +95,11 @@ IOReturn RTL8111::setPowerStateWakeAction(OSObject *owner, void *arg1, void *arg
         val16 |= kPCIPMCSPowerStateD0;
         
         dev->extendedConfigWrite16(offset, val16);
+
+        if (ethCtlr->hpL12Armed) {
+            IOSleep(10);    /* D3hot -> D0 recovery time before MMIO access (PCIe spec). */
+            ethCtlr->hpSleepL12(false);
+        }
     }
     return kIOReturnSuccess;
 }
@@ -114,6 +119,9 @@ IOReturn RTL8111::setPowerStateSleepAction(OSObject *owner, void *arg1, void *ar
         
         val16 &= ~(kPCIPMCSPowerStateMask | kPCIPMCSPMEStatus | kPCIPMCSPMEEnable);
 
+        if (ethCtlr->hpL12 && ((dev->extendedConfigRead16(offset) & kPCIPMCSPowerStateMask) == kPCIPMCSPowerStateD0))
+            ethCtlr->hpSleepL12(true);
+
         if (ethCtlr->wolActive)
             val16 |= (kPCIPMCSPMEStatus | kPCIPMCSPMEEnable | kPCIPMCSPowerStateD3);
         else
@@ -122,6 +130,53 @@ IOReturn RTL8111::setPowerStateSleepAction(OSObject *owner, void *arg1, void *ar
         dev->extendedConfigWrite16(offset, val16);
     }
     return kIOReturnSuccess;
+}
+
+/*
+ * HP patch 01: sleep-only CLKREQ#/L1.2 enable for RTL8168H (CFG_METHOD_29/30).
+ * Same register writes as Linux r8169 rtl_hw_aspm_clkreq_enable(true) for
+ * RTL_GIGA_MAC_VER_46 (Config5 ASPM_en, Config2 ClkReqEn, MAC OCP 0xE094/0xE092)
+ * plus the vendor driver's rtl8168_enable_pci_offset_180 (ERI 0x1E2 bit 2) for
+ * this chip. Armed right before the D3hot write, restored right after D0.
+ * LnkCtl ASPM stays off: S0ixStandby -s0ixl12 sets PCI-PM L1.2 on both ends.
+ */
+void RTL8111::hpSleepL12(bool arm)
+{
+    struct rtl8168_private *tp = &linuxData;
+
+    if (tp->mcfg != CFG_METHOD_29 && tp->mcfg != CFG_METHOD_30)
+        return;
+
+    if (arm) {
+        hpSavedCfg2 = ReadReg8(Config2);
+        hpSavedCfg5 = ReadReg8(Config5);
+        hpSavedE092 = rtl8168_mac_ocp_read(tp, 0xE092);
+        hpSavedE094 = rtl8168_mac_ocp_read(tp, 0xE094);
+        hpSaved1E2 = (UInt8)rtl8168_eri_read(baseAddr, 0x1E2, 1, ERIAR_ExGMAC);
+
+        WriteReg8(Cfg9346, Cfg9346_Unlock);
+        WriteReg8(Config5, hpSavedCfg5 | BIT_0);
+        WriteReg8(Config2, hpSavedCfg2 | BIT_7);
+        WriteReg8(Cfg9346, Cfg9346_Lock);
+        rtl8168_mac_ocp_write(tp, 0xE094, hpSavedE094 & 0x00FF);
+        rtl8168_mac_ocp_write(tp, 0xE092, (hpSavedE092 & 0xFF00) | BIT_2);
+        rtl8168_eri_write(baseAddr, 0x1E2, 1, hpSaved1E2 | BIT_2, ERIAR_ExGMAC);
+        hpL12Armed = true;
+        hpL12Count++;
+        IOLog("RTL8111: sleep L1.2 armed (cfg2 0x%02x->0x%02x cfg5 0x%02x->0x%02x e092 0x%04x e094 0x%04x eri1e2 0x%02x), #%u\n",
+              hpSavedCfg2, ReadReg8(Config2), hpSavedCfg5, ReadReg8(Config5),
+              hpSavedE092, hpSavedE094, hpSaved1E2, hpL12Count);
+    } else {
+        rtl8168_eri_write(baseAddr, 0x1E2, 1, hpSaved1E2, ERIAR_ExGMAC);
+        rtl8168_mac_ocp_write(tp, 0xE092, hpSavedE092);
+        rtl8168_mac_ocp_write(tp, 0xE094, hpSavedE094);
+        WriteReg8(Cfg9346, Cfg9346_Unlock);
+        WriteReg8(Config2, hpSavedCfg2);
+        WriteReg8(Config5, hpSavedCfg5);
+        WriteReg8(Cfg9346, Cfg9346_Lock);
+        hpL12Armed = false;
+        IOLog("RTL8111: sleep L1.2 restored after wake (cfg2 0x%02x cfg5 0x%02x)\n", ReadReg8(Config2), ReadReg8(Config5));
+    }
 }
 
 /*
@@ -162,6 +217,19 @@ bool RTL8111::initRTL8111()
     if (chipsetNumber != NULL) {
         setProperty(kChipsetName, chipsetNumber);
         chipsetNumber->release();
+    }
+    {
+        int dummy;
+        char buf[96];
+
+        hpL12 = PE_parse_boot_argn("-rtlsleepl12", &dummy, sizeof(dummy));
+        hpL12Armed = false;
+        hpL12Count = 0;
+        /* hp2: no register access at start (the 0xC0B2 read is gone); the patch touches the chip only in the sleep/wake actions. */
+        snprintf(buf, sizeof(buf), "%s; mcfg %u; hp2",
+                 hpL12 ? ((tp->mcfg == CFG_METHOD_29 || tp->mcfg == CFG_METHOD_30) ? "on (-rtlsleepl12)" : "off (chip not 8168H)") : "off",
+                 tp->mcfg + 1);
+        setProperty("HP sleep L1.2", buf);
     }
 
     /* Setup EEE support. */

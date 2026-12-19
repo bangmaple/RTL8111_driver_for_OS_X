@@ -329,6 +329,7 @@ private:
     bool initPCIConfigSpace(IOPCIDevice *provider);
     static IOReturn setPowerStateWakeAction(OSObject *owner, void *arg1, void *arg2, void *arg3, void *arg4);
     static IOReturn setPowerStateSleepAction(OSObject *owner, void *arg1, void *arg2, void *arg3, void *arg4);
+    void hpSleepL12(bool arm);
     void getParams();
     bool setupMediumDict();
     bool initEventSources(IOService *provider);
@@ -502,4 +503,11 @@ private:
     bool useAppleVTD;
 
     UInt8 pciPMCtrlOffset;
+
+    /* HP patch 01 (-rtlsleepl12): let the 8168H gate CLKREQ# / trigger L1.2 only while in D3hot for system sleep. */
+    bool hpL12;
+    bool hpL12Armed;
+    UInt8 hpSavedCfg2, hpSavedCfg5, hpSaved1E2;
+    UInt16 hpSavedE092, hpSavedE094;
+    UInt32 hpL12Count;
 };
