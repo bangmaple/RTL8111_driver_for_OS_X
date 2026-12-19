@@ -509,5 +509,8 @@ private:
     bool hpL12Armed;
     UInt8 hpSavedCfg2, hpSavedCfg5, hpSaved1E2;
     UInt16 hpSavedE092, hpSavedE094;
+    /* hp3: LTR registers saved by the sleep arm (Linux rtl_enable_ltr, RTL_GIGA_MAC_VER_46). */
+    UInt16 hpSavedE0A2, hpSavedE034, hpSavedE02C, hpSavedE02E, hpSavedCDD8, hpSavedCDDA, hpSavedCDDC, hpSavedCDD2, hpSavedCDD4, hpSavedCDD6, hpSavedE032, hpSavedE038;
+    UInt8 hpSavedB6;
     UInt32 hpL12Count;
 };
