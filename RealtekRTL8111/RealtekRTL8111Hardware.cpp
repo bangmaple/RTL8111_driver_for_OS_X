@@ -161,12 +161,44 @@ void RTL8111::hpSleepL12(bool arm)
         rtl8168_mac_ocp_write(tp, 0xE094, hpSavedE094 & 0x00FF);
         rtl8168_mac_ocp_write(tp, 0xE092, (hpSavedE092 & 0xFF00) | BIT_2);
         rtl8168_eri_write(baseAddr, 0x1E2, 1, hpSaved1E2 | BIT_2, ERIAR_ExGMAC);
+        /* hp3: Linux calls rtl_enable_ltr() inside rtl_hw_aspm_clkreq_enable(true); hp1/hp2 left it out, so the 8168H
+         * in D3hot/L1.2 reported LTR 0 (no latency tolerated) and capped the package at PC2 (PMC SOUTHPORT_B
+         * 0x80008000). Same writes as r8169 rtl_enable_ltr for RTL_GIGA_MAC_VER_46..48. */
+        hpSavedE0A2 = rtl8168_mac_ocp_read(tp, 0xE0A2); hpSavedE034 = rtl8168_mac_ocp_read(tp, 0xE034);
+        hpSavedE02C = rtl8168_mac_ocp_read(tp, 0xE02C); hpSavedE02E = rtl8168_mac_ocp_read(tp, 0xE02E);
+        hpSavedCDD8 = rtl8168_mac_ocp_read(tp, 0xCDD8); hpSavedCDDA = rtl8168_mac_ocp_read(tp, 0xCDDA);
+        hpSavedCDDC = rtl8168_mac_ocp_read(tp, 0xCDDC); hpSavedCDD2 = rtl8168_mac_ocp_read(tp, 0xCDD2);
+        hpSavedCDD4 = rtl8168_mac_ocp_read(tp, 0xCDD4); hpSavedCDD6 = rtl8168_mac_ocp_read(tp, 0xCDD6);
+        hpSavedE032 = rtl8168_mac_ocp_read(tp, 0xE032); hpSavedE038 = rtl8168_mac_ocp_read(tp, 0xE038);
+        hpSavedB6 = ReadReg8(0xB6);
+        rtl8168_mac_ocp_write(tp, 0xE0A2, hpSavedE0A2 | BIT_0);              /* ALDPS_LTR_EN */
+        WriteReg8(0xB6, hpSavedB6 | BIT_0);                                   /* COMBO_LTR_EXTEND_EN */
+        rtl8168_mac_ocp_write(tp, 0xE034, hpSavedE034 | 0xC000);             /* LTR_SNOOP_EN */
+        rtl8168_mac_ocp_write(tp, 0xE02C, 0x1880);
+        rtl8168_mac_ocp_write(tp, 0xE02E, 0x4880);
+        rtl8168_mac_ocp_write(tp, 0xCDD8, 0x9003);
+        rtl8168_mac_ocp_write(tp, 0xCDDA, 0x9003);
+        rtl8168_mac_ocp_write(tp, 0xCDDC, 0x9003);
+        rtl8168_mac_ocp_write(tp, 0xCDD2, 0x883C);
+        rtl8168_mac_ocp_write(tp, 0xCDD4, 0x8C12);
+        rtl8168_mac_ocp_write(tp, 0xCDD6, 0x9003);
+        rtl8168_mac_ocp_write(tp, 0xE032, (hpSavedE032 & ~0x0003) | BIT_0);  /* LTR_OBFF_LOCK_EN: chip can trigger LTR */
+        rtl8168_mac_ocp_write(tp, 0xE038, hpSavedE038 | BIT_0);              /* SEND_LTR_MSG: LTR_MSG_EN */
         hpL12Armed = true;
         hpL12Count++;
-        IOLog("RTL8111: sleep L1.2 armed (cfg2 0x%02x->0x%02x cfg5 0x%02x->0x%02x e092 0x%04x e094 0x%04x eri1e2 0x%02x), #%u\n",
+        IOLog("RTL8111: sleep L1.2+LTR armed (hp3) (cfg2 0x%02x->0x%02x cfg5 0x%02x->0x%02x e092 0x%04x e094 0x%04x eri1e2 0x%02x), #%u\n",
               hpSavedCfg2, ReadReg8(Config2), hpSavedCfg5, ReadReg8(Config5),
               hpSavedE092, hpSavedE094, hpSaved1E2, hpL12Count);
     } else {
+        rtl8168_mac_ocp_write(tp, 0xE038, hpSavedE038);   /* hp3: LTR registers back as before the arm */
+        rtl8168_mac_ocp_write(tp, 0xE032, hpSavedE032);
+        rtl8168_mac_ocp_write(tp, 0xCDD6, hpSavedCDD6); rtl8168_mac_ocp_write(tp, 0xCDD4, hpSavedCDD4);
+        rtl8168_mac_ocp_write(tp, 0xCDD2, hpSavedCDD2); rtl8168_mac_ocp_write(tp, 0xCDDC, hpSavedCDDC);
+        rtl8168_mac_ocp_write(tp, 0xCDDA, hpSavedCDDA); rtl8168_mac_ocp_write(tp, 0xCDD8, hpSavedCDD8);
+        rtl8168_mac_ocp_write(tp, 0xE02E, hpSavedE02E); rtl8168_mac_ocp_write(tp, 0xE02C, hpSavedE02C);
+        rtl8168_mac_ocp_write(tp, 0xE034, hpSavedE034);
+        WriteReg8(0xB6, hpSavedB6);
+        rtl8168_mac_ocp_write(tp, 0xE0A2, hpSavedE0A2);
         rtl8168_eri_write(baseAddr, 0x1E2, 1, hpSaved1E2, ERIAR_ExGMAC);
         rtl8168_mac_ocp_write(tp, 0xE092, hpSavedE092);
         rtl8168_mac_ocp_write(tp, 0xE094, hpSavedE094);
