@@ -513,4 +513,7 @@ private:
     UInt16 hpSavedE0A2, hpSavedE034, hpSavedE02C, hpSavedE02E, hpSavedCDD8, hpSavedCDDA, hpSavedCDDC, hpSavedCDD2, hpSavedCDD4, hpSavedCDD6, hpSavedE032, hpSavedE038;
     UInt8 hpSavedB6;
     UInt32 hpL12Count;
+    /* hp4: link watchdog counters (8168H link detection was LinkChg-interrupt only). */
+    UInt32 hpPolls, hpPollHits;
+    void hpLinkPoll();
 };

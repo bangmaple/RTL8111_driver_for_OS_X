@@ -395,8 +395,8 @@ IOReturn RTL8111::enable(IONetworkInterface *netif)
     isEnabled = true;
     polling = false;
 
-    if (!revisionC)
-        timerSource->setTimeoutMS(kTimeoutMS);
+    /* hp4: revisionC also starts the timer; while the link is down it polls PHYstatus (see timerActionRTL8111C). */
+    timerSource->setTimeoutMS(kTimeoutMS);
     
     result = kIOReturnSuccess;
     
@@ -1318,6 +1318,8 @@ void RTL8111::checkLinkStatus()
         /* Stop watchdog and statistics updates. */
         timerSource->cancelTimeout();
         setLinkDown();
+        if (revisionC && isEnabled)
+            timerSource->setTimeoutMS(kTimeoutMS);    /* hp4: keep polling for link-up. */
         
 		if (tp->mcfg == CFG_METHOD_23) {
 			WriteReg32(ERIDR, 0x00000001);
@@ -1707,7 +1709,20 @@ void RTL8111::updateStatitics()
 void RTL8111::timerActionRTL8111C(IOTimerEventSource *timer)
 {
     if (!linkUp) {
-        DebugLog("Timer fired while link down.\n");
+        /* hp4: link-up watchdog. Do not rely on the LinkChg interrupt alone. */
+        UInt8 phy;
+        if (powerState != kPowerStateOn || !isEnabled) {
+            timerSource->setTimeoutMS(kTimeoutMS);    /* chip may be in D3: no MMIO. */
+            goto done;
+        }
+        hpLinkPoll();
+        phy = ReadReg8(PHYstatus);
+        if (phy != 0xFF && (phy & LinkStatus)) {
+            hpPollHits++;
+            IOLog("RTL8111: link-up found by poll (LinkChg interrupt missed), #%u\n", hpPollHits);
+            checkLinkStatus();
+        } else
+            timerSource->setTimeoutMS(kTimeoutMS);
         goto done;
     }
     /* Check for tx deadlock. */

@@ -140,6 +140,24 @@ IOReturn RTL8111::setPowerStateSleepAction(OSObject *owner, void *arg1, void *ar
  * this chip. Armed right before the D3hot write, restored right after D0.
  * LnkCtl ASPM stays off: S0ixStandby -s0ixl12 sets PCI-PM L1.2 on both ends.
  */
+/* hp4: publish PHY/link registers to ioreg while the link is down (no sudo needed: ioreg -rn RTL8111). */
+void RTL8111::hpLinkPoll()
+{
+    struct rtl8168_private *tp = &linuxData;
+    char buf[128];
+    UInt16 bmsr, anlpar, gbsr;
+    
+    hpPolls++;
+    rtl8168_mdio_write(tp, 0x1F, 0x0000);
+    bmsr = rtl8168_mdio_read(tp, MII_BMSR);
+    bmsr = rtl8168_mdio_read(tp, MII_BMSR);    /* link status bit is latched-low: read twice */
+    anlpar = rtl8168_mdio_read(tp, MII_LPA);
+    gbsr = rtl8168_mdio_read(tp, MII_STAT1000);
+    snprintf(buf, sizeof(buf), "polls %u hits %u PHYstatus 0x%02x BMSR 0x%04x ANLPAR 0x%04x GBSR 0x%04x IntrSt 0x%04x",
+             hpPolls, hpPollHits, ReadReg8(PHYstatus), bmsr, anlpar, gbsr, ReadReg16(IntrStatus));
+    setProperty("HP link poll", buf);
+}
+
 void RTL8111::hpSleepL12(bool arm)
 {
     struct rtl8168_private *tp = &linuxData;
@@ -257,8 +275,9 @@ bool RTL8111::initRTL8111()
         hpL12 = PE_parse_boot_argn("-rtlsleepl12", &dummy, sizeof(dummy));
         hpL12Armed = false;
         hpL12Count = 0;
+        hpPolls = hpPollHits = 0;
         /* hp2: no register access at start (the 0xC0B2 read is gone); the patch touches the chip only in the sleep/wake actions. */
-        snprintf(buf, sizeof(buf), "%s; mcfg %u; hp2",
+        snprintf(buf, sizeof(buf), "%s; mcfg %u; hp4",
                  hpL12 ? ((tp->mcfg == CFG_METHOD_29 || tp->mcfg == CFG_METHOD_30) ? "on (-rtlsleepl12)" : "off (chip not 8168H)") : "off",
                  tp->mcfg + 1);
         setProperty("HP sleep L1.2", buf);
