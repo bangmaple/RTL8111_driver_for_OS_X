@@ -1,7 +1,7 @@
 RTL8111 Driver for OS X
 =======================
 
-> **HP ProBook 4 G1i branch (hp3).** What this fork changes and why: [HP-PROBOOK.md](HP-PROBOOK.md).
+> **HP ProBook 4 G1i branch (hp4).** What this fork changes and why: [HP-PROBOOK.md](HP-PROBOOK.md).
 
 OS X open source driver for the Realtek RTL8111/8168 family
 
